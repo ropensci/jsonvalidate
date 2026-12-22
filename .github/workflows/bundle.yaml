@@ -1,0 +1,30 @@
+# Rebuilds the JavaScript bundle from js/ and compares it with the committed
+# inst/bundle.js, so the minified file in the package is always one that can
+# be regenerated from the sources and the lock file.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+name: bundle.yaml
+
+permissions: read-all
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build the bundle
+        run: ./js/prepare
+
+      - name: Compare with inst/bundle.js
+        run: |
+          sha256sum js/bundle.js inst/bundle.js
+          cmp js/bundle.js inst/bundle.js
