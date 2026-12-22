@@ -19,22 +19,22 @@
         "url": "https://github.com/ropensci/jsonvalidate/issues"
     },
     "dependencies": {
-        "@babel/core": "^8.0.6",
-        "@babel/preset-env": "^8.0.6",
+        "@babel/core": "^8.1.9",
+        "@babel/preset-env": "^8.1.5",
         "ajv": "^8.20.0",
         "ajv-draft-04": "^1.0.0",
         "ajv-formats": "^3.0.1",
         "babel-loader": "^10.1.1",
-        "core-js": "^3.50.0",
+        "core-js": "^3.52.0",
         "is-my-json-valid": "^2.20.6",
         "process": "^0.11.10",
         "terser-webpack-plugin": "^5.6.1",
         "util": "^0.12.5",
-        "webpack": "^5.111.1"
+        "webpack": "^5.114.2"
     },
     "homepage": "https://github.com/ropensci/jsonvalidate#readme",
     "devDependencies": {
-        "acorn": "^8.18.0",
-        "webpack-cli": "^7.2.3"
+        "acorn": "^8.19.2",
+        "webpack-cli": "^7.3.3"
     }
 }

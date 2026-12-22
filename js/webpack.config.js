@@ -15,8 +15,8 @@ module.exports = {
             {
                 test: /\.m?js$/,
                 "exclude": [
-                    /node_modules[\/]core-js/,
-                    /node_modules[\/]webpack[\/]buildin/
+                    /node_modules[\\/]core-js/,
+                    /node_modules[\\/]webpack[\\/]buildin/
                 ],
                 use: {
                     loader: 'babel-loader',
