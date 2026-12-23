@@ -17,6 +17,9 @@ global.addFormats = require('ajv-formats');
 
 global.imjv = require('is-my-json-valid');
 
+var ajvCompile = require('ajv/dist/compile');
+var ajvResolve = require('ajv/dist/compile/resolve');
+
 global.ajv_create_object = function(meta_schema_version, strict) {
     // Need to disable strict mode, otherwise we get warnings
     // about unknown schema entries in draft-04 (e.g., presence of
@@ -55,7 +58,7 @@ global.ajv_create_object = function(meta_schema_version, strict) {
 // TODO: we can push greedy into here
 global.ajv_create = function(meta_schema_version, strict, schema,
                              filename, dependencies, reference) {
-    var ret = ajv_create_object(meta_schema_version, strict);
+    var ajv = ajv_create_object(meta_schema_version, strict);
 
     if (dependencies) {
         dependencies.forEach(
@@ -63,18 +66,20 @@ global.ajv_create = function(meta_schema_version, strict, schema,
                 // Avoid adding a dependency and then adding it again as the
                 // main schema. This might occur if we have recusive references.
                 if (x.id !== filename) {
-                    ret.addSchema(drop_id(x.value), x.id)
+                    ajv.addSchema(drop_id(x.value), x.id)
                 }
             });
     }
 
+    var ret;
     if (reference === null) {
-        ret = ret.addSchema(drop_id(schema), filename).getSchema(filename);
+        ret = ajv.addSchema(drop_id(schema), filename).getSchema(filename);
     } else {
-        ret = ret.addSchema(drop_id(schema), filename).getSchema(reference);
+        ret = ajv.addSchema(drop_id(schema), filename).getSchema(reference);
     }
 
     // Save in the global scope so we can use this later from R
+    global.ajv = ajv;
     global.validator = ret;
 }
 
@@ -163,8 +168,51 @@ global.unboxable = function(x) {
     return Array.isArray(x) && x.length === 1 && typeIsAtomic(typeof(x[0]));
 }
 
-global.fixUnboxable = function(x, schema) {
-    var f = function(x, s, parent, index) {
+global.fixUnboxable = function(x, schema, ajvInstance) {
+    ajvInstance = ajvInstance || global.ajv;
+    var rootEnv = schema.schemaEnv || { root: null, baseId: "", schemaId: "$id" };
+
+    var resolveNode = function(s, env, isEnvRoot) {
+        var root = env.root;
+        var baseId = env.baseId;
+        var schemaId = env.schemaId;
+        if (!isEnvRoot && s && typeof(s) === "object" &&
+            typeof(s[schemaId]) === "string") {
+            baseId = ajvResolve.resolveUrl(baseId, s[schemaId]);
+        }
+        var seen = 0;
+        while (ajvInstance && root &&
+               s && typeof(s) === "object" &&
+               s.hasOwnProperty("$ref") && typeof(s.$ref) === "string" &&
+               seen < 100) {
+            seen++;
+            var resolved = ajvCompile.resolveRef.call(
+                ajvInstance, root, baseId, s.$ref);
+            if (resolved === undefined) {
+                break;
+            }
+            if (resolved instanceof ajvCompile.SchemaEnv) {
+                s = resolved.schema;
+                root = resolved.root;
+                baseId = resolved.baseId;
+                schemaId = resolved.schemaId || schemaId;
+            } else {
+                s = resolved;
+            }
+        }
+        return {
+            schema: s,
+            env: { root: root, baseId: baseId, schemaId: schemaId }
+        };
+    };
+
+    var f = function(x, s, parent, index, env, isEnvRoot) {
+        var node = resolveNode(s, env, isEnvRoot);
+        s = node.schema;
+        env = node.env;
+        if (!s || typeof(s) !== "object") {
+            return x;
+        }
         if (Array.isArray(x)) {
             if (typeIsAtomic(s.type) && unboxable(x)) {
                 if (parent === null) {
@@ -172,24 +220,25 @@ global.fixUnboxable = function(x, schema) {
                 } else {
                     parent[index] = x[0];
                 }
-            } else {
-                var descend = x.length > 0 &&
-                    typeof(x[0]) == "object" &&
-                    s.hasOwnProperty("items") &&
-                    (s.items.type === "object" || s.items.type == "array");
-                if (descend) {
+            } else if (x.length > 0 &&
+                       typeof(x[0]) == "object" &&
+                       s.hasOwnProperty("items")) {
+                var itemsNode = resolveNode(s.items, env, false);
+                var itemsSchema = itemsNode.schema;
+                if (itemsSchema && typeof(itemsSchema) === "object" &&
+                    (itemsSchema.type === "object" || itemsSchema.type == "array")) {
                     for (var i = 0; i < x.length; ++i) {
-                        f(x[i], s.items, x, i);
+                        f(x[i], itemsSchema, x, i, itemsNode.env, true);
                     }
                 }
             }
         } else if (typeof(x) === "object" && x !== null) {
-            if (s.type === "object") {
+            if (s.type === "object" && s.properties) {
                 var keys = Object.keys(s.properties);
                 for (var i = 0; i < keys.length; ++i) {
                     var k = keys[i];
                     if (x.hasOwnProperty(k)) {
-                        f(x[k], s.properties[k], x, k);
+                        f(x[k], s.properties[k], x, k, env, false);
                     }
                 }
             }
@@ -197,11 +246,11 @@ global.fixUnboxable = function(x, schema) {
         return x;
     }
 
-    x = f(x, schema.schema, null);
+    x = f(x, schema.schema, null, null, rootEnv, true);
     return x;
 }
 
 global.safeSerialise = function(x) {
     var x = JSON.parse(x);
-    return JSON.stringify(fixUnboxable(x, validator));
+    return JSON.stringify(fixUnboxable(x, validator, ajv));
 }
